@@ -52,9 +52,9 @@ static serial_remap serial_remap_members[] = {
     REMAP_ADD_BOTH("T45001D09", "T45001D05"), /* Tom Clancy's Rainbow Six */
     REMAP_ADD_BOTH("T45001D18", "T45001D05"), /* Tom Clancy's Rainbow Six */
     REMAP_ADD_BOTH("T45002D09", "T45002D05"), /* Tom Clancy's Rainbow Six: Rogue Spear */
-    REMAP_ADD_BOTH("T36815D06", "T36804D05"), /* Tomb Raider Chronicles */
-    REMAP_ADD_BOTH("T36815D13", "T36804D05"), /* Tomb Raider Chronicles */
-    REMAP_ADD_BOTH("T36815D18", "T36804D05"), /* Tomb Raider Chronicles */
+    REMAP_ADD_BOTH("T36815D06", "T36815D05"), /* Tomb Raider Chronicles */
+    REMAP_ADD_BOTH("T36815D13", "T36815D05"), /* Tomb Raider Chronicles */
+    REMAP_ADD_BOTH("T36815D18", "T36815D05"), /* Tomb Raider Chronicles */
     REMAP_ADD_BOTH("MK5109506", "MK5109505"), /* UEFA Dream Soccer */
     REMAP_ADD_BOTH("MK5109509", "MK5109505"), /* UEFA Dream Soccer */
     REMAP_ADD_BOTH("MK5109518", "MK5109505"), /* UEFA Dream Soccer */

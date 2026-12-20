@@ -13,6 +13,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <!-- .NET 8 cannot load OpenSSL 4, which is all some distros ship (e.g., Fedora 45, Ubuntu 26.10). -->
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <IsPackable>False</IsPackable>
     <AssemblyName>GDMENUCardManager</AssemblyName>
@@ -45,6 +47,14 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
+
+  <!-- The windows look up their named controls by hand, which clashes with Avalonia's name
+       generator. Avalonia 12.1.0 ignores AvaloniaNameGeneratorIsEnabled, so drop the generator. -->
+  <Target Name="DropAvaloniaNameGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Avalonia.Generators'" />
+    </ItemGroup>
+  </Target>
 
   <Import Project="..\GDMENUCardManager.Core\libchdr.targets" />
 </Project>

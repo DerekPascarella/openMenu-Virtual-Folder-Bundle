@@ -507,7 +507,25 @@ namespace GDMENUCardManager
                     migrationApproved = migrationDialog.Proceed;
                 }
 
-                await Manager.LoadItemsFromCard();
+                while (true)
+                {
+                    try
+                    {
+                        await Manager.LoadItemsFromCard();
+                        break;
+                    }
+                    catch (DiscDatabaseInUseException ex)
+                    {
+                        var inUseDialog = new LockedFilesDialog(ex.DatabasePath, ex.Message);
+                        inUseDialog.Owner = this;
+                        if (inUseDialog.ShowDialog() != true)
+                        {
+                            // Quit.
+                            Application.Current.Shutdown();
+                            return;
+                        }
+                    }
+                }
 
                 if (migrationApproved)
                 {

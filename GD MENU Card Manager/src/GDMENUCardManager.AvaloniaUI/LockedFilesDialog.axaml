@@ -15,8 +15,8 @@
     </Grid.RowDefinitions>
 
     <StackPanel Grid.Row="0" Margin="0,0,0,10">
-      <TextBlock FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8">The following files or folders are currently in use and cannot be modified.</TextBlock>
-      <TextBlock TextWrapping="Wrap">Please close any programs that may be using these files (e.g., file explorer, media players) and click Retry.</TextBlock>
+      <TextBlock x:Name="HeaderText" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8">The following files or folders are currently in use and cannot be modified.</TextBlock>
+      <TextBlock x:Name="AdviceText" TextWrapping="Wrap">Please close any programs that may be using these files (e.g., file explorer, media players) and click Retry.</TextBlock>
     </StackPanel>
 
     <ListBox Grid.Row="1" x:Name="FileListBox" Margin="0,0,0,10">
@@ -33,7 +33,7 @@
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
       <Button x:Name="RetryButton" Content="Retry" Width="80" Padding="15,8" Margin="0,0,10,0" Click="RetryButton_Click"
               ToolTip.Tip="Check the listed files again after closing the programs using them"/>
-      <Button Content="Cancel" Width="80" Padding="15,8" Click="CancelButton_Click" IsCancel="True"
+      <Button x:Name="CancelButton" Content="Cancel" Width="80" Padding="15,8" Click="CancelButton_Click" IsCancel="True"
               ToolTip.Tip="Cancel the save operation"/>
     </StackPanel>
   </Grid>

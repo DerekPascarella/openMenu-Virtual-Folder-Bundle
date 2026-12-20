@@ -25,6 +25,16 @@ namespace GDMENUCardManager
             FileListBox.ItemsSource = items;
         }
 
+        // Shown when a card's database cannot be read at load. The second button quits the app.
+        public LockedFilesDialog(string databasePath, string error)
+            : this(new Dictionary<string, string> { [databasePath] = error })
+        {
+            HeaderRun.Text = "The DISCDB.JSON database on this SD card is in use by another program and cannot be read.";
+            AdviceRun.Text = "Please close any programs that may be using it and click Retry.";
+            CancelButton.Content = "Quit";
+            CancelButton.ToolTip = "Quit GD MENU Card Manager";
+        }
+
         private void RetryButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = true;

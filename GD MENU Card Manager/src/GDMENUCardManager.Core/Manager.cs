@@ -178,6 +178,7 @@ namespace GDMENUCardManager.Core
 
         // set during save when patching changes a flag after the list text was built
         private bool savePatchChangedFlags;
+        private IProgressWindow saveProgress;
         private readonly List<string> savePatchFailures = new List<string>();
         internal Func<string, Task<GdItem>> ArchiveImageRecognizerOverride { get; set; }
         internal Action<string, string, bool> MenuProjectionGenerated { get; set; }
@@ -1160,22 +1161,34 @@ namespace GDMENUCardManager.Core
         private DiscDatabase discDb;
         public bool IsDiscDbMode => discDb != null;
 
+        // The database entry each game's text files were last known to hold, as JSON.
+        // A game that is missing here has its text files compared on the next save.
+        private readonly Dictionary<GdItem, string> syncedSidecars = new Dictionary<GdItem, string>();
+        private DateTime databaseWrittenUtc;
+
         public async Task LoadItemsFromCard()
         {
             using var operation = EnterOperation();
-            await RecoverCard();
+            var recovered = await RecoverCard();
 
             recoveryLocations = null;
             pendingImportPublication = null;
             pendingReplacementPublication = null;
             pendingReplacementCommitted = false;
             ItemList.Clear();
+            syncedSidecars.Clear();
             UndoManager.Clear();  // Clear undo history when loading new SD card
             MenuKindSelected = MenuKind.None;
 
             var invalid = new List<string>();
 
-            discDb = await DiscDatabase.LoadAsync(sdPath);
+            string databaseReadError = null;
+            discDb = await DiscDatabase.LoadAsync(sdPath, x => databaseReadError = x);
+            // A database that cannot be opened is not damaged, so it never reaches the
+            // rebuild question below.
+            if (databaseReadError != null)
+                throw new DiscDatabaseInUseException(DiscDatabase.GetPath(sdPath), databaseReadError);
+            databaseWrittenUtc = discDb == null ? DateTime.MinValue : File.GetLastWriteTimeUtc(DiscDatabase.GetPath(sdPath));
 
             var toAdd = new List<Tuple<int, string>>();
             var rootDirs = await Helper.GetDirectoriesAsync(sdPath);
@@ -1209,7 +1222,7 @@ namespace GDMENUCardManager.Core
                     // The database exists but cannot be read while the text files
                     // still can. The rebuild itself runs after the load completes,
                     // once ItemList holds the legacy-loaded items.
-                    if (await Helper.DependencyManager.ShowYesNoDialog("Disc Database", "The DISCDB.JSON database on this card could not be read. Rebuild it from the text files?"))
+                    if (await Helper.DependencyManager.ShowYesNoDialog("Disc Database", "The DISCDB.JSON database on this card could not be read. Rebuild it using the per-folder metadata text files?"))
                     {
                         try
                         {
@@ -1280,6 +1293,11 @@ namespace GDMENUCardManager.Core
                 {
                     invalid.Add($"{item.Item2} {ex.Message}");
                 }
+
+            // Only a database stamped by a finished save, with the same items it was
+            // stamped with, vouches for the text files.
+            if (recovered != null || db?.SidecarsMatch == null || db.SidecarsMatch != db.ItemsDigest())
+                syncedSidecars.Clear();
 
             if (invalid.Any())
                 throw new Exception(string.Join(Environment.NewLine, invalid));
@@ -1401,7 +1419,10 @@ namespace GDMENUCardManager.Core
             }
 
             if (discDb != null)
+            {
+                discDb.SidecarsMatch = null;
                 await discDb.SaveAsync(sdPath);
+            }
         }
 
         // Database counterpart of WriteCacheFiles + SyncIpFromCacheFiles:
@@ -1467,6 +1488,54 @@ namespace GDMENUCardManager.Core
 
             var dirs = await Helper.GetDirectoriesAsync(sdPath);
             return dirs.Any(x => int.TryParse(Path.GetFileName(x), out var n) && n > 1);
+        }
+
+        // The title the card holds for a numbered folder, as " [Folder\Title - Disc 1/2]".
+        // Empty when it holds none.
+        private async Task<string> SavedGameLabel(string folderPath)
+        {
+            string name = null, folder = null, disc = null;
+            if (discDb != null)
+            {
+                if (discDb.Items.TryGetValue(Path.GetFileName(folderPath), out var entry))
+                {
+                    name = entry.Name;
+                    folder = entry.Folder;
+                    disc = entry.Disc;
+                }
+            }
+            else
+            {
+                try
+                {
+                    var files = await Helper.GetFilesAsync(folderPath);
+                    async Task<string> read(string fileName)
+                    {
+                        var file = files.FirstOrDefault(x => Path.GetFileName(x).Equals(fileName, StringComparison.OrdinalIgnoreCase));
+                        return file == null ? null : await Helper.ReadAllTextAsync(file);
+                    }
+                    name = await read(Constants.NameTextFile);
+                    folder = await read(Constants.FolderTextFile);
+                    disc = await read(Constants.DiscTextFile);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // A folder that cannot be read is listed without a title.
+                }
+            }
+
+            // Cleaned the same way as the values shown in the games list.
+            var shown = new GdItem { Name = name, Folder = folder };
+            if (string.IsNullOrWhiteSpace(shown.Name))
+                return string.Empty;
+
+            var label = shown.Name;
+            if (!string.IsNullOrEmpty(shown.Folder))
+                label = shown.Folder + "\\" + label;
+            var shownDisc = new IpBin { Disc = disc }.Disc;
+            if (shownDisc != "1/1")
+                label += " - Disc " + shownDisc;
+            return " [" + label + "]";
         }
 
         private DiscDbEntry CreateDbEntry(GdItem item)
@@ -1762,7 +1831,69 @@ namespace GDMENUCardManager.Core
 
             item.ImageFiles.Add(imageFile.Name);
 
+            if (SidecarFilesMatch(fileInfos, entry, databaseWrittenUtc))
+                syncedSidecars[item] = SidecarKey(entry);
+
             return item;
+        }
+
+        private static string SidecarKey(DiscDbEntry entry) => System.Text.Json.JsonSerializer.Serialize(entry);
+
+        // True when the folder holds exactly the text files a save writes for this entry,
+        // each with the expected size and none newer than the database. Contents are not read.
+        private static bool SidecarFilesMatch(FileInfo[] files, DiscDbEntry entry, DateTime databaseWritten)
+        {
+            if (!entry.HasIpData || entry.Name == null || entry.Serial == null || entry.Type == null)
+                return false;
+
+            var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Constants.NameTextFile] = entry.Name,
+                [Constants.SerialTextFile] = entry.Serial,
+                [Constants.FolderTextFile] = entry.Folder ?? string.Empty,
+                [Constants.TypeTextFile] = entry.Type,
+                [Constants.DiscTextFile] = entry.Disc,
+                [Constants.VgaTextFile] = entry.Vga.Value ? "1" : "0",
+                [Constants.VersionTextFile] = entry.Version,
+                [Constants.DateTextFile] = entry.Date,
+                [Constants.RegionTextFile] = entry.Region
+            };
+            for (int i = 0; i < Constants.FolderAltTextFiles.Length && i < (entry.AltFolders?.Count ?? 0); i++)
+                expected[Constants.FolderAltTextFiles[i]] = entry.AltFolders[i];
+
+            foreach (var name in Constants.AllSidecarTextFiles)
+            {
+                var file = files.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (file != null && file.LastWriteTimeUtc > databaseWritten)
+                    return false;
+
+                if (name == Constants.ShrunkTextFile)
+                {
+                    if ((file != null) != entry.Shrunk)
+                        return false;
+                }
+                else if (expected.TryGetValue(name, out var text))
+                {
+                    if (file == null || file.Length != Encoding.UTF8.GetByteCount(text))
+                        return false;
+                }
+                else if (file != null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // In database mode, a game's text files are left alone while its entry still reads
+        // the same as when they were last checked.
+        private bool SidecarsCurrent(GdItem item)
+        {
+            return discDb != null
+                && syncedSidecars.TryGetValue(item, out var synced)
+                && Path.GetFileNameWithoutExtension(item.ImageFile) == Constants.DefaultImageFileName
+                && synced == SidecarKey(CreateDbEntry(item));
         }
 
         private async Task<GdItem> LazyLoadItemFromCard(int sdNumber, string folderPath)
@@ -2126,7 +2257,10 @@ namespace GDMENUCardManager.Core
         public async Task<bool> Save(string tempFolderRoot)
         {
             using var operation = EnterOperation();
-            ReconcileRecoveredRows(await RecoverCard());
+            var recovered = await RecoverCard();
+            if (recovered != null)
+                syncedSidecars.Clear();
+            ReconcileRecoveredRows(recovered);
             CardSaveTransaction.CheckLegacyFolders(sdPath);
             saveItems = ItemList.ToList();
             recoveryLocations = saveItems.Where(x => x.SdNumber > 0)
@@ -2137,6 +2271,7 @@ namespace GDMENUCardManager.Core
             }
             catch (Exception error)
             {
+                syncedSidecars.Clear();
                 try
                 {
                     ReconcileRecoveredRows(CardSaveTransaction.Recover(sdPath, ObserveReplacementPublication));
@@ -2487,7 +2622,8 @@ namespace GDMENUCardManager.Core
                 {
                     foldersToDelete.Sort();
                     var max = 15;
-                    sb.AppendLine(string.Join(Environment.NewLine, foldersToDelete.Take(max)));
+                    foreach (var item in foldersToDelete.Take(max))
+                        sb.AppendLine(item + await SavedGameLabel(item));
                     var more = foldersToDelete.Count - max;
                     if (more > 0)
                         sb.AppendLine($"[and {more} more folders]");
@@ -2524,6 +2660,10 @@ namespace GDMENUCardManager.Core
                 string relativeTemp = Path.GetRelativePath(Path.GetFullPath(sdPath), Path.GetFullPath(tempFolderRoot));
                 bool onCardTemp = !Path.IsPathRooted(relativeTemp) && relativeTemp != ".." &&
                     !relativeTemp.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+                // A different card in the same drive, or another copy of the app, may have
+                // replaced the database this session last read or wrote.
+                if (syncedSidecars.Count > 0 && (await DiscDatabase.LoadAsync(sdPath))?.Serialize() != discDb?.Serialize())
+                    syncedSidecars.Clear();
                 saveTransaction = CardSaveTransaction.Begin(sdPath, moves, forwardDatabase?.Serialize(), onCardTemp);
                 tempDirectory = saveTransaction.WorkPath ?? Path.Combine(tempFolderRoot, Guid.NewGuid().ToString());
                 await Helper.CreateDirectoryAsync(tempDirectory);
@@ -2579,6 +2719,7 @@ namespace GDMENUCardManager.Core
                     }
                 }
 
+                await ShowSaveProgress("Building menu...");
                 var generatedMenu = await GenerateMenuImageAsync(
                     tempDirectory,
                     sb.ToString(),
@@ -2589,6 +2730,8 @@ namespace GDMENUCardManager.Core
 
                 foreach (var item in games)
                     item.Work = item.SdNumber == 0 ? WorkMode.New : WorkMode.None;
+                if (moves.Count > 0)
+                    await ShowSaveProgress("Renumbering folders...");
                 await Task.Run(() => saveTransaction.Renumber());
                 for (int i = 0; i < games.Count; i++)
                     if (games[i].SdNumber > 0)
@@ -2600,6 +2743,7 @@ namespace GDMENUCardManager.Core
                 if (forwardDatabase != null)
                     discDb = forwardDatabase;
 
+                await ShowSaveProgress("Copying menu to SD card...");
                 await PublishMenuToCard(generatedMenu.FullFolderPath, generatedMenu);
                 PublishGeneratedMenuItem(generatedMenu);
                 var menuItem = ItemList[0];
@@ -2613,17 +2757,21 @@ namespace GDMENUCardManager.Core
                 bool menuCurrentlyAtIndexZero = true;
 
                 // Copy new folders.
+                if (SaveItems.Any(x => x.Work == WorkMode.New))
+                    CloseSaveProgress();
                 await CopyNewItems(tempDirectory);
 
                 // Shrink existing items if option is enabled (Windows only)
                 if (EnableGDIShrinkExisting)
                 {
+                    CloseSaveProgress();
                     await ShrinkExistingItemsAsync(tempDirectory);
                 }
 
                 // Patch existing items if option is enabled or region cells were edited
                 if (EnableRegionPatchExisting || EnableVgaPatchExisting || SaveItems.Any(x => x.PendingRegionChange != null))
                 {
+                    CloseSaveProgress();
                     await PatchExistingItemsAsync();
                 }
 
@@ -2631,9 +2779,12 @@ namespace GDMENUCardManager.Core
                 RevertSkippedRegionEdits();
 
                 //finally rename disc images, write name text file (skip menu if it's at index 0)
+                await ShowSaveProgress("Updating metadata...", SaveItems.Skip(menuCurrentlyAtIndexZero ? 1 : 0).Count());
                 foreach (var item in SaveItems.Skip(menuCurrentlyAtIndexZero ? 1 : 0))
                 {
-                    await PrepareImportSidecars(item);
+                    if (!SidecarsCurrent(item))
+                        await PrepareImportSidecars(item);
+                    saveProgress.ProcessedItems++;
 
                     // Write info text into folder for cdi files.
                     //var itemInfoPath = Path.Combine(item.FullFolderPath, infotextfile);
@@ -2655,7 +2806,13 @@ namespace GDMENUCardManager.Core
                             if (dbEntry.IsUsable)
                                 discDb.Items[Path.GetFileName(item.FullFolderPath)] = dbEntry;
                         }
+                    discDb.SidecarsMatch = discDb.ItemsDigest();
                     saveTransaction.CommitDatabase(discDb.Serialize());
+
+                    syncedSidecars.Clear();
+                    foreach (var item in SaveItems.Skip(menuCurrentlyAtIndexZero ? 1 : 0))
+                        if (item.SdNumber > 0 && discDb.Items.TryGetValue(Path.GetFileName(item.FullFolderPath), out var saved))
+                            syncedSidecars[item] = SidecarKey(saved);
                 }
 
                 if (discDb == null)
@@ -2679,15 +2836,21 @@ namespace GDMENUCardManager.Core
                         FillListText(sb_open, item.Ip, item.Name, item.ProductNumber, item.SdNumber, true, item.Folder, item.GetDiscTypeFileValue(), item.AlternativeFolders);
                     }
 
-                    //generate iso and save in temp
-                    await GenerateMenuImageAsync(tempDirectory, sb.ToString(), sb_open.ToString(), true);
+                    // The menu already on the card was built from the first pair of lists.
+                    if (sb.ToString() != menuProjection.ListText || sb_open.ToString() != menuProjection.OpenMenuListText)
+                    {
+                        //generate iso and save in temp
+                        await ShowSaveProgress("Rebuilding menu...");
+                        await GenerateMenuImageAsync(tempDirectory, sb.ToString(), sb_open.ToString(), true);
 
-                    // Move to card.
-                    var menuitem = orderedList.First();
+                        // Move to card.
+                        var menuitem = orderedList.First();
 
-                    await PublishMenuToCard(Path.Combine(tempDirectory, "menu_gdi"));
-                    pendingReplacementPublication = null;
-                    pendingReplacementCommitted = false;
+                        await ShowSaveProgress("Copying menu to SD card...");
+                        await PublishMenuToCard(Path.Combine(tempDirectory, "menu_gdi"));
+                        pendingReplacementPublication = null;
+                        pendingReplacementCommitted = false;
+                    }
 
                     sb.Clear();
                     sb_open.Clear();
@@ -2696,7 +2859,12 @@ namespace GDMENUCardManager.Core
                 // Nothing below adds or removes a root folder, so the root can be laid
                 // out in numeric order now. Only the stored order changes, never a name.
                 if (EnableFatSort)
+                {
+                    CloseSaveProgress();
                     await CardOrder.ReorderAsync(sdPath);
+                }
+
+                await ShowSaveProgress("Writing disc list...");
 
                 // Update menu item length.
                 UpdateItemLength(SaveItems.OrderBy(x => x.SdNumber).First());
@@ -2826,12 +2994,14 @@ namespace GDMENUCardManager.Core
 
                 if (savePatchFailures.Count > 0)
                 {
+                    CloseSaveProgress();
                     await Helper.DependencyManager.ShowWarningDialog("Information",
                         "The following disc images could not be region patched, so their region values were reverted:\n\n"
                         + string.Join(Environment.NewLine, savePatchFailures));
                 }
 
                 VerifySavedItems();
+                await ShowSaveProgress("Cleaning up...");
                 if (tempDirectory != null && Directory.Exists(tempDirectory))
                     await Helper.DeleteDirectoryAsync(tempDirectory);
                 tempDirectory = null;
@@ -2842,6 +3012,8 @@ namespace GDMENUCardManager.Core
             }
             catch (IOException ioEx) when (Helper.IsDiskFullException(ioEx))
             {
+                CloseSaveProgress();
+
                 // Show disk full error and exit application
                 await Helper.DependencyManager.ShowDiskFullError(
                     $"Failed while saving to the SD card.\n\nError: {ioEx.Message}" +
@@ -2855,6 +3027,8 @@ namespace GDMENUCardManager.Core
             }
             finally
             {
+                CloseSaveProgress();
+
                 try
                 {
                     if (tempDirectory != null &&
@@ -2882,14 +3056,48 @@ namespace GDMENUCardManager.Core
             }
         }
 
+        // Covers the parts of a save that have no window of their own. A total of zero
+        // shows the endless bar.
+        private async Task ShowSaveProgress(string text, int totalItems = 0)
+        {
+            if (saveProgress == null)
+            {
+                saveProgress = Helper.DependencyManager.CreateAndShowProgressWindow();
+                saveProgress.TextContent = text;
+                do { await Task.Delay(50); } while (!saveProgress.IsInitialized);
+            }
+
+            saveProgress.TotalItems = totalItems;
+            saveProgress.ProcessedItems = 0;
+            saveProgress.IsIndeterminate = totalItems == 0;
+            saveProgress.TextContent = text;
+        }
+
+        private void CloseSaveProgress()
+        {
+            if (saveProgress == null)
+                return;
+
+            var window = saveProgress;
+            saveProgress = null;
+            window.AllowClose();
+            window.Close();
+        }
+
         private (IpBin MenuIpBin, string ListText, string OpenMenuListText)
             CreateMenuProjection()
         {
+            bool menuAtIndexZero = SaveItems.Count > 0 &&
+                (SaveItems[0].Ip?.Name == "GDMENU" ||
+                    SaveItems[0].Ip?.Name == "openMenu");
+            int gameStartIndex = menuAtIndexZero ? 1 : 0;
+
             var list = new StringBuilder();
             var openMenuList = new StringBuilder();
             list.AppendLine("[GDMENU]");
             openMenuList.AppendLine("[OPENMENU]");
-            openMenuList.AppendLine($"num_items={SaveItems.Count}");
+            // The menu is entry 01 even when the list has no menu row yet.
+            openMenuList.AppendLine($"num_items={SaveItems.Count - gameStartIndex + 1}");
             openMenuList.AppendLine();
             openMenuList.AppendLine("[ITEMS]");
 
@@ -2910,10 +3118,6 @@ namespace GDMENUCardManager.Core
                 null,
                 null);
 
-            bool menuAtIndexZero = SaveItems.Count > 0 &&
-                (SaveItems[0].Ip?.Name == "GDMENU" ||
-                    SaveItems[0].Ip?.Name == "openMenu");
-            int gameStartIndex = menuAtIndexZero ? 1 : 0;
             for (int index = gameStartIndex; index < SaveItems.Count; index++)
             {
                 int entryNumber = menuAtIndexZero ? index + 1 : index + 2;
@@ -3015,23 +3219,26 @@ namespace GDMENUCardManager.Core
                     : null;
                 await Helper.CopyDirectoryAsync(menuDataSrc, dataPath, excludeFromBundle);
 
-                // Copy DATs from their authoritative source (Application Support on macOS, bundle on others).
-                if (File.Exists(GetBoxDatPath()))
-                    File.Copy(GetBoxDatPath(), Path.Combine(dataPath, "BOX.DAT"), overwrite: true);
-                if (File.Exists(GetIconDatPath()))
-                    File.Copy(GetIconDatPath(), Path.Combine(dataPath, "ICON.DAT"), overwrite: true);
-                if (File.Exists(GetMetaDatPath()))
-                    File.Copy(GetMetaDatPath(), Path.Combine(dataPath, "META.DAT"), overwrite: true);
-                if (File.Exists(GetFolderArtDatPath()))
+                // On macOS these come from Application Support. Elsewhere the bulk copy already brought them.
+                if (excludeFromBundle != null)
                 {
-                    File.Copy(GetFolderArtDatPath(), Path.Combine(dataPath, "FOLDRART.DAT"), overwrite: true);
-                    if (File.Exists(GetFolderArtMapPath()))
-                        File.Copy(GetFolderArtMapPath(), Path.Combine(dataPath, "FOLDRART.MAP"), overwrite: true);
+                    if (File.Exists(GetBoxDatPath()))
+                        File.Copy(GetBoxDatPath(), Path.Combine(dataPath, "BOX.DAT"), overwrite: true);
+                    if (File.Exists(GetIconDatPath()))
+                        File.Copy(GetIconDatPath(), Path.Combine(dataPath, "ICON.DAT"), overwrite: true);
+                    if (File.Exists(GetMetaDatPath()))
+                        File.Copy(GetMetaDatPath(), Path.Combine(dataPath, "META.DAT"), overwrite: true);
+                    if (File.Exists(GetFolderArtDatPath()))
+                    {
+                        File.Copy(GetFolderArtDatPath(), Path.Combine(dataPath, "FOLDRART.DAT"), overwrite: true);
+                        if (File.Exists(GetFolderArtMapPath()))
+                            File.Copy(GetFolderArtMapPath(), Path.Combine(dataPath, "FOLDRART.MAP"), overwrite: true);
+                    }
+                    if (File.Exists(GetDefaultsIniPath()))
+                        File.Copy(GetDefaultsIniPath(), Path.Combine(dataPath, "DEFAULTS.INI"), overwrite: true);
+                    if (File.Exists(GetBgmPath()))
+                        File.Copy(GetBgmPath(), Path.Combine(dataPath, "BGM.ADP"), overwrite: true);
                 }
-                if (File.Exists(GetDefaultsIniPath()))
-                    File.Copy(GetDefaultsIniPath(), Path.Combine(dataPath, "DEFAULTS.INI"), overwrite: true);
-                if (File.Exists(GetBgmPath()))
-                    File.Copy(GetBgmPath(), Path.Combine(dataPath, "BGM.ADP"), overwrite: true);
 
                 if (stageUnsavedMenuData)
                     StageUnsavedMenuData(dataPath);
@@ -3042,6 +3249,13 @@ namespace GDMENUCardManager.Core
                 {
                     await Helper.CopyDirectoryAsync(menuLowSrc, lowdataPath);
                 }
+
+                // A read-only source leaves a staged copy that can be neither replaced nor deleted.
+                foreach (var folder in new[] { dataPath, cdiPath, lowdataPath })
+                    foreach (var staged in new DirectoryInfo(folder).GetFiles("*", SearchOption.AllDirectories))
+                        if (staged.IsReadOnly)
+                            staged.IsReadOnly = false;
+
                 /* Write to low density */
                 await Helper.WriteTextFileAsync(Path.Combine(lowdataPath, "OPENMENU.INI"), openmenuListText);
                 /* Write to high density */
@@ -3072,13 +3286,15 @@ namespace GDMENUCardManager.Core
             fileList.AddRange(new DirectoryInfo(lowdataPath).GetFiles());
 
             var track01Path = Path.Combine(cdiPath, "track01.iso");
-            builder.CreateFirstTrack(track01Path, fileList);
-
             var track04Path = Path.Combine(cdiPath, "track04.raw");
+            var menuIpBinPath = ipbinPath;
 
-            var updatetDiscTracks = builder.BuildGDROM(dataPath, ipbinPath, new List<string> { track04Path }, cdiPath);//todo await
-
-            builder.UpdateGdiFile(updatetDiscTracks, cdiFilePath);
+            await Task.Run(() =>
+            {
+                builder.CreateFirstTrack(track01Path, fileList);
+                var updatetDiscTracks = builder.BuildGDROM(dataPath, menuIpBinPath, new List<string> { track04Path }, cdiPath);
+                builder.UpdateGdiFile(updatetDiscTracks, cdiFilePath);
+            });
 
             if (isRebuilding)
                 return null;
@@ -3246,6 +3462,22 @@ namespace GDMENUCardManager.Core
             }
 
             item.Work = WorkMode.None;
+        }
+
+        // Only for a staged folder. Renaming tracks inside a game folder already on the card
+        // could leave its index naming files that had moved if the save were interrupted.
+        private static async Task NormalizeGdiTrackNames(GdItem item)
+        {
+            if (!Path.GetExtension(item.ImageFile ?? string.Empty).Equals(".gdi", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var gdiPath = Path.Combine(item.FullFolderPath, item.ImageFile);
+            foreach (var (from, to) in await Task.Run(() => GdiIndex.NormalizeTrackNames(gdiPath)))
+            {
+                int index = item.ImageFiles.FindIndex(f => f.Equals(from, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0)
+                    item.ImageFiles[index] = to;
+            }
         }
 
         private async Task PrepareImportSidecars(GdItem item)
@@ -4109,6 +4341,7 @@ namespace GDMENUCardManager.Core
 
                         if (item.PendingRegionChange != null && !item.IsMenuItem && item.DiscType == "Game")
                             await PatchItemAsync(item, EnableRegionPatch, EnableVgaPatch);
+                        await NormalizeGdiTrackNames(item);
                         await PrepareImportSidecars(item);
                         ValidateOutputFiles(item);
                         var live = liveItems[i];
@@ -5178,6 +5411,7 @@ namespace GDMENUCardManager.Core
                         prepared.CanApplyGDIShrink = false;
                         prepared.WasShrunk = true;
                         UpdateItemLength(prepared);
+                        await NormalizeGdiTrackNames(prepared);
                         await PrepareImportSidecars(prepared);
                         ValidateOutputFiles(prepared);
                         string staged = saveTransaction.BeginReplacement(item.SdNumber, true);
@@ -5274,6 +5508,16 @@ namespace GDMENUCardManager.Core
 
     public class ProgressWindowClosedException : Exception
     {
+    }
+
+    public class DiscDatabaseInUseException : Exception
+    {
+        public string DatabasePath { get; }
+
+        public DiscDatabaseInUseException(string databasePath, string reason) : base(reason)
+        {
+            DatabasePath = databasePath;
+        }
     }
 
 

@@ -107,7 +107,7 @@ To accommodate the new openMenu, a modified version of [GD MENU Card Manager](ht
 
 ## Current Version
 
-The latest version of **openMenu Virtual Folder Bundle** is [1.7.2-ateam](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/releases/tag/1.7.2-ateam).
+The latest version of **openMenu Virtual Folder Bundle** is [1.7.3-ateam](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/releases/tag/1.7.3-ateam).
 
 ---
 
@@ -124,6 +124,24 @@ The latest version of **openMenu Virtual Folder Bundle** is [1.7.2-ateam](https:
 ## Changelog
 
 ## Changelog
+- **Version 1.7.3-ateam (2026-12-20)**
+  - **openMenu**
+    - Fixed bug causing the Spanish, Italian, and German releases of Tomb Raider Chronicles to display Tomb Raider: The Last Revelation's artwork (see [Issue 248](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/248)).
+  - **GD MENU Card Manager**
+    - Fixed bug causing the Spanish, Italian, and German releases of Tomb Raider Chronicles to share artwork with Tomb Raider: The Last Revelation (see [Issue 248](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/248)).
+    - Metadata text files are now only checked for disc images that changed, for faster saves (see [Issue 249](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/249)).
+    - Menu disc image no longer built a second time during a save unless the game list changed (see [Issue 250](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/250)).
+    - Artwork and metadata DATs no longer copied twice when building the menu disc image (see [Issue 251](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/251)).
+    - Fixed save failure when Card Manager's openMenu files are marked read-only (see [Issue 252](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/252)).
+    - Progress window now shown throughout the entire save (see [Issue 253](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/253)).
+    - Fixed UI lockup while building the menu disc image (see [Issue 254](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/254)).
+    - Fixed menu item count being off by one on the first save to a new SD card (see [Issue 255](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/255)).
+    - Fixed wrong titles and serials after DISCDB.JSON was in use by another program when loading an SD card (see [Issue 256](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/256)).
+    - Linux build now uses .NET 10, fixing a crash in Fedora 45 and other distributions that only ship OpenSSL 4 (see [Issue 257](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/257)).
+    - Fixed broken conversion from CHD to GDI for disc images with ISO data tracks (see [Issue 258](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/258)).
+    - Fixed region/VGA patching and GDI shrinking for GDIs with non-standard track file names (see [Issue 259](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/259)).
+    - Fixed GDI shrinking dropping a sector of data under certain conditions (see [Issue 260](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/260)).
+    - NAOMI ports added to GDI shrink blacklist (see [Issue 261](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/261)).
 - **Version 1.7.2-ateam (2026-11-16)**
   - **openMenu**
     - Fixed oversized top/bottom margins in Scroll/Folders mode's Multi-Disc launcher (see [Issue 241](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/241)).

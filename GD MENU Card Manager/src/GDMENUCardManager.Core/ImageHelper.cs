@@ -1420,9 +1420,9 @@ namespace GDMENUCardManager.Core
             var files = await File.ReadAllLinesAsync(gdiFilePath);
             foreach (var item in files.Skip(1))
             {
-                var m = RegularExpressions.GdiRegexp.Match(item);
-                if (m.Success)
-                    tracks.Add(Helper.ResolveActualFileName(folder, m.Groups[1].Value));
+                var fields = GdiIndex.Tokenize(item);
+                if (fields.Count >= 5 && fields.Take(4).All(f => int.TryParse(f, out _)))
+                    tracks.Add(Helper.ResolveActualFileName(folder, fields[4]));
             }
             return tracks.ToArray();
         }

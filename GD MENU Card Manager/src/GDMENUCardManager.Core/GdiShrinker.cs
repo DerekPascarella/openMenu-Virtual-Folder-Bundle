@@ -184,7 +184,9 @@ namespace GDMENUCardManager.Core
         static (long FirstBlank, long FirstFile) FindWidestBlankRun(
             GdRomImage image, long begin, long end, CancellationToken cancellationToken)
         {
-            var occupied = new List<long> { begin };
+            // Seeded with the last directory sector, so every blank run starts one
+            // sector past an occupied one.
+            var occupied = new List<long> { begin - 1 };
 
             for (long sector = begin; sector < end; sector += ScanBlockSectors)
             {
@@ -209,11 +211,11 @@ namespace GDMENUCardManager.Core
 
             for (int i = 0; i < occupied.Count - 1; i++)
             {
-                long gap = occupied[i + 1] - occupied[i];
+                long gap = occupied[i + 1] - occupied[i] - 1;
                 if (gap > widest)
                 {
                     widest = gap;
-                    firstBlank = occupied[i];
+                    firstBlank = occupied[i] + 1;
                     firstFile = occupied[i + 1];
                 }
             }

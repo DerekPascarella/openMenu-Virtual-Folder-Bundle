@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -35,6 +36,10 @@ namespace GDMENUCardManager.Core
         public int Version { get; set; } = 1;
         public Dictionary<string, DiscDbEntry> Items { get; set; } = new Dictionary<string, DiscDbEntry>();
 
+        // The digest of Items as of a save that left every game's text files matching
+        // its entry. The file omits it otherwise.
+        public string SidecarsMatch { get; set; }
+
         private static readonly JsonSerializerOptions serializerOptions = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -46,13 +51,20 @@ namespace GDMENUCardManager.Core
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
 
+        // Line endings in indented output follow the OS. The digest must not.
+        private static readonly JsonSerializerOptions digestOptions = new JsonSerializerOptions(serializerOptions) { WriteIndented = false };
+
+        internal string ItemsDigest() =>
+            Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Items, digestOptions)));
+
         public static string GetPath(string sdPath) => Path.Combine(sdPath, Constants.DiscDatabaseFile);
 
         // A bad database must never block loading. Damage that breaks the
         // JSON document itself drops the whole file and returns null.
         // Schema damage inside one entry drops only that entry. Affected
         // folders take the full parse path and the file is rewritten on save.
-        public static async Task<DiscDatabase> LoadAsync(string sdPath)
+        // The reason a file that exists could not be opened or read goes to unreadable.
+        public static async Task<DiscDatabase> LoadAsync(string sdPath, Action<string> unreadable = null)
         {
             var path = GetPath(sdPath);
             try
@@ -60,7 +72,16 @@ namespace GDMENUCardManager.Core
                 if (!await Helper.FileExistsAsync(path))
                     return null;
 
-                var json = await Helper.ReadAllTextAsync(path);
+                string json;
+                try
+                {
+                    json = await Helper.ReadAllTextAsync(path);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    unreadable?.Invoke(ex.Message);
+                    return null;
+                }
                 var db = new DiscDatabase();
                 using (var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }))
                 {
@@ -69,6 +90,9 @@ namespace GDMENUCardManager.Core
 
                     if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Object)
                         return null;
+
+                    if (doc.RootElement.TryGetProperty("sidecarsMatch", out var match) && match.ValueKind == JsonValueKind.String)
+                        db.SidecarsMatch = match.GetString();
 
                     foreach (var prop in items.EnumerateObject())
                     {

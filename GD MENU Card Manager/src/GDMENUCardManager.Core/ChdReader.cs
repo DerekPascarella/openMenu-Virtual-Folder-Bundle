@@ -186,11 +186,12 @@ namespace GDMENUCardManager.Core
         }
 
         /// <summary>
-        /// Sectors are returned concatenated, 2352 bytes each, subcode stripped.
+        /// Sectors are returned concatenated, bytesPerSector bytes each, subcode stripped. A
+        /// 2048-byte track keeps its user data at the start of each frame.
         /// </summary>
-        public byte[] ReadSectors(long startSector, int count)
+        public byte[] ReadSectors(long startSector, int count, int bytesPerSector)
         {
-            byte[] result = new byte[count * ChdSectorDataSize];
+            byte[] result = new byte[count * bytesPerSector];
             int framesPerHunk = (int)(Header.HunkBytes / ChdFrameSize);
 
             IntPtr buffer = Marshal.AllocHGlobal((int)Header.HunkBytes);
@@ -211,7 +212,7 @@ namespace GDMENUCardManager.Core
                         lastHunk = hunkNum;
                     }
 
-                    Marshal.Copy(buffer + (frameInHunk * ChdFrameSize), result, i * ChdSectorDataSize, ChdSectorDataSize);
+                    Marshal.Copy(buffer + (frameInHunk * ChdFrameSize), result, i * bytesPerSector, bytesPerSector);
                 }
             }
             finally

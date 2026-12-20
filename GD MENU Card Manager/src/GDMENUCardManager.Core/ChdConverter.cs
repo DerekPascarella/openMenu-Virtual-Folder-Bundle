@@ -52,18 +52,21 @@ namespace GDMENUCardManager.Core
                     currentLba += track.Pregap;
                     chdSectorOffset += track.Pregap;
 
-                    // Output filename: trackNN.bin for data, trackNN.raw for audio
-                    string extension = track.IsAudio ? "raw" : "bin";
+                    // MODE1 tracks are stored as bare 2048-byte user data, with no sync or header to write out.
+                    int bytesPerSector = track.SectorDataSize == 2048 ? 2048 : SectorSize;
+
+                    // Output filename: trackNN.iso for 2048-byte data, trackNN.bin for raw data, trackNN.raw for audio
+                    string extension = track.IsAudio ? "raw" : (bytesPerSector == 2048 ? "iso" : "bin");
                     string outputFilename = $"track{track.TrackNumber:D2}.{extension}";
                     string outputPath = Path.Combine(outputDirectory, outputFilename);
 
-                    // GDI line: track# LBA type 2352 filename 0
+                    // GDI line: track# LBA type sectorsize filename 0
                     int trackType = track.IsAudio ? 0 : 4;
-                    gdiContent.AppendLine($"{track.TrackNumber} {currentLba} {trackType} {SectorSize} {outputFilename} 0");
+                    gdiContent.AppendLine($"{track.TrackNumber} {currentLba} {trackType} {bytesPerSector} {outputFilename} 0");
 
                     // FRAMES includes PAD, so subtract it to get the real content length.
                     int dataFrames = track.Frames - track.Pad;
-                    await Task.Run(() => ExtractTrackData(chd, chdSectorOffset, dataFrames, outputPath,
+                    await Task.Run(() => ExtractTrackData(chd, chdSectorOffset, dataFrames, outputPath, bytesPerSector,
                         swapAudio && track.IsAudio, cancellationToken), cancellationToken);
 
                     // LBA advances by the full span, pad included, because the pad fills the
@@ -144,7 +147,7 @@ namespace GDMENUCardManager.Core
 
                     // FRAMES includes PAD, so subtract it to get the real content length.
                     int dataFrames = track.Frames - track.Pad;
-                    await Task.Run(() => ExtractTrackData(chd, chdSectorOffset, dataFrames, binPath,
+                    await Task.Run(() => ExtractTrackData(chd, chdSectorOffset, dataFrames, binPath, SectorSize,
                         swapAudio && track.IsAudio, cancellationToken), cancellationToken);
 
                     // chdman rounds FRAMES, pad included, up to a 4-frame boundary.
@@ -190,6 +193,7 @@ namespace GDMENUCardManager.Core
             long startSector,
             int frameCount,
             string outputPath,
+            int bytesPerSector,
             bool swapEndianness,
             CancellationToken cancellationToken)
         {
@@ -204,7 +208,7 @@ namespace GDMENUCardManager.Core
                 cancellationToken.ThrowIfCancellationRequested();
 
                 int batchSize = Math.Min(remaining, SectorsPerBatch);
-                byte[] data = chd.ReadSectors(currentSector, batchSize);
+                byte[] data = chd.ReadSectors(currentSector, batchSize, bytesPerSector);
 
                 if (swapEndianness)
                     SwapAudioEndianness(data);

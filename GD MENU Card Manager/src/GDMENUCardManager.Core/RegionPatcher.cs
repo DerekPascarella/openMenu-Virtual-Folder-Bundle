@@ -185,14 +185,12 @@ namespace GDMENUCardManager.Core
             var lines = await Task.Run(() => File.ReadAllLines(gdiPath));
             foreach (var line in lines)
             {
-                var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (var part in parts)
+                foreach (var part in GdiIndex.Tokenize(line))
                 {
-                    var trimmed = part.Trim('"');
-                    if (trimmed.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) ||
-                        trimmed.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
+                    if (part.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) ||
+                        part.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
                     {
-                        dataTracks.Add(trimmed);
+                        dataTracks.Add(part);
                     }
                 }
             }

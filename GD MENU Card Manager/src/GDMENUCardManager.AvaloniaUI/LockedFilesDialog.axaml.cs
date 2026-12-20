@@ -36,6 +36,17 @@ namespace GDMENUCardManager
                 listBox.ItemsSource = items;
         }
 
+        // Shown when a card's database cannot be read at load. The second button quits the app.
+        public LockedFilesDialog(string databasePath, string error)
+            : this(new Dictionary<string, string> { [databasePath] = error })
+        {
+            this.FindControl<TextBlock>("HeaderText").Text = "The DISCDB.JSON database on this SD card is in use by another program and cannot be read.";
+            this.FindControl<TextBlock>("AdviceText").Text = "Please close any programs that may be using it and click Retry.";
+            var quitButton = this.FindControl<Button>("CancelButton");
+            quitButton.Content = "Quit";
+            ToolTip.SetTip(quitButton, "Quit GD MENU Card Manager");
+        }
+
         private void InitializeComponent()
         {
             AvaloniaXamlLoader.Load(this);

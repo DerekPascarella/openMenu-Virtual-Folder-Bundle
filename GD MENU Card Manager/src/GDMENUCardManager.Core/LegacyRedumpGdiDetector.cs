@@ -180,7 +180,7 @@ namespace GDMENUCardManager.Core
         {
             track = default;
 
-            var tokens = Tokenize(line);
+            var tokens = GdiIndex.Tokenize(line);
             if (tokens.Count < 5)
                 return false;
             if (!int.TryParse(tokens[0], out track.TrackNumber))
@@ -196,39 +196,6 @@ namespace GDMENUCardManager.Core
 
             track.FileName = tokens[4];
             return true;
-        }
-
-        // Splits on whitespace, keeping quoted filenames (with their spaces) as a
-        // single token and stripping the quotes.
-        private static List<string> Tokenize(string line)
-        {
-            var tokens = new List<string>();
-            var current = new StringBuilder();
-            bool inQuotes = false;
-
-            foreach (char c in line)
-            {
-                if (c == '"')
-                {
-                    inQuotes = !inQuotes;
-                }
-                else if (char.IsWhiteSpace(c) && !inQuotes)
-                {
-                    if (current.Length > 0)
-                    {
-                        tokens.Add(current.ToString());
-                        current.Clear();
-                    }
-                }
-                else
-                {
-                    current.Append(c);
-                }
-            }
-            if (current.Length > 0)
-                tokens.Add(current.ToString());
-
-            return tokens;
         }
     }
 }

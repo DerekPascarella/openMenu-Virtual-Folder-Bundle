@@ -271,7 +271,7 @@ namespace GDMENUCardManager.Core
             var rows = new List<string[]>();
             foreach (string line in File.ReadAllLines(fullPath))
             {
-                string[] fields = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                string[] fields = Tokenize(line).ToArray();
                 if (fields.Length > 0)
                     rows.Add(fields);
             }
@@ -308,14 +308,94 @@ namespace GDMENUCardManager.Core
             text.Append(tracks.Count).Append('\n');
             foreach (GdiTrack track in tracks)
             {
+                string name = Path.GetFileName(track.FilePath);
                 text.Append(track.Number).Append(' ')
                     .Append(track.Lba).Append(' ')
                     .Append(track.IsData ? 4 : 0).Append(' ')
                     .Append(track.SectorSize).Append(' ')
-                    .Append(Path.GetFileName(track.FilePath)).Append(' ')
+                    .Append(name.Contains(' ') ? $"\"{name}\"" : name).Append(' ')
                     .Append(0).Append('\n');
             }
             return text.ToString();
+        }
+
+        // Renames each track file to trackNN plus its extension and rewrites the
+        // index to match. Returns the renames as file name pairs. Nothing is
+        // touched when the names are already plain, when the index is not a
+        // GD-ROM layout, or when a new name is already taken.
+        public static List<(string From, string To)> NormalizeTrackNames(string gdiPath)
+        {
+            var renames = new List<(string From, string To)>();
+
+            List<GdiTrack> tracks;
+            try
+            {
+                tracks = Parse(gdiPath);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is FormatException)
+            {
+                return renames;
+            }
+
+            var moves = new List<(string From, string To)>();
+            foreach (GdiTrack track in tracks)
+            {
+                string name = Path.GetFileName(track.FilePath);
+                string plain = $"track{track.Number:D2}{Path.GetExtension(name).ToLowerInvariant()}";
+                if (name.Equals(plain, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string target = Path.Combine(Path.GetDirectoryName(track.FilePath), plain);
+                if (File.Exists(target))
+                    return renames;
+
+                moves.Add((track.FilePath, target));
+                track.FilePath = target;
+            }
+
+            foreach (var (from, to) in moves)
+            {
+                File.Move(from, to);
+                renames.Add((Path.GetFileName(from), Path.GetFileName(to)));
+            }
+
+            if (moves.Count > 0)
+                File.WriteAllBytes(gdiPath, Encoding.ASCII.GetBytes(Compose(tracks)));
+
+            return renames;
+        }
+
+        // Splits on whitespace, keeping quoted filenames (with their spaces) as a
+        // single token and stripping the quotes.
+        internal static List<string> Tokenize(string line)
+        {
+            var tokens = new List<string>();
+            var current = new StringBuilder();
+            bool inQuotes = false;
+
+            foreach (char c in line)
+            {
+                if (c == '"')
+                {
+                    inQuotes = !inQuotes;
+                }
+                else if (char.IsWhiteSpace(c) && !inQuotes)
+                {
+                    if (current.Length > 0)
+                    {
+                        tokens.Add(current.ToString());
+                        current.Clear();
+                    }
+                }
+                else
+                {
+                    current.Append(c);
+                }
+            }
+            if (current.Length > 0)
+                tokens.Add(current.ToString());
+
+            return tokens;
         }
     }
 }
