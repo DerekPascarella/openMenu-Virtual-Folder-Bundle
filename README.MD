@@ -122,8 +122,6 @@ The latest version of **openMenu Virtual Folder Bundle** is [1.7.3-ateam](https:
 ---
 
 ## Changelog
-
-## Changelog
 - **Version 1.7.3-ateam (2026-12-20)**
   - **openMenu**
     - Fixed bug causing the Spanish, Italian, and German releases of Tomb Raider Chronicles to display Tomb Raider: The Last Revelation's artwork (see [Issue 248](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/248)).
