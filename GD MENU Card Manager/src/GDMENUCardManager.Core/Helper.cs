@@ -54,6 +54,30 @@ namespace GDMENUCardManager.Core
         }
 
         /// <summary>
+        /// Mounted drives. .NET 10 on Linux leaves spaces in mount paths escaped as "\040".
+        /// </summary>
+        public static DriveInfo[] GetDrives()
+        {
+            var drives = DriveInfo.GetDrives();
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                return drives;
+            return drives.Select(x => new DriveInfo(x.Name.Replace("\\040", " "))).ToArray();
+        }
+
+        /// <summary>
+        /// Whether a Linux mount point holds a FAT volume. False on other platforms.
+        /// </summary>
+        public static bool IsLinuxFatMount(string mountPoint)
+        {
+            const string mounts = "/proc/mounts";
+            return File.Exists(mounts) && File.ReadLines(mounts)
+                .Select(line => line.Split(' '))
+                .Any(f => f.Length > 2
+                    && f[1].Replace("\\040", " ") == mountPoint
+                    && (f[2] == "vfat" || f[2] == "msdos"));
+        }
+
+        /// <summary>
         /// The volume that holds a path, or null when it cannot be determined.
         /// </summary>
         public static DriveInfo GetDriveInfoForPath(string path)
@@ -77,7 +101,7 @@ namespace GDMENUCardManager.Core
                     : StringComparison.Ordinal;
 
                 DriveInfo driveInfo = null;
-                foreach (var drive in DriveInfo.GetDrives())
+                foreach (var drive in GetDrives())
                 {
                     if (drive.IsReady)
                     {

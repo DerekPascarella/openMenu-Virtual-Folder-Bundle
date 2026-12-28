@@ -23,6 +23,7 @@ namespace GDMENUCardManager
         private const int WS_SYSMENU = 0x80000;
 
         private bool _allowClose = false;
+        private bool _closed = false;
         private IntPtr _hwnd = IntPtr.Zero;
 
         private int _TotalItems;
@@ -58,6 +59,10 @@ namespace GDMENUCardManager
         }
 
 
+        // The window's own IsVisible reads false while its owner is minimized.
+        bool GDMENUCardManager.Core.Interface.IProgressWindow.IsVisible => !_closed;
+
+
         public ProgressWindow()
         {
             InitializeComponent();
@@ -76,6 +81,8 @@ namespace GDMENUCardManager
                 if (!_allowClose)
                     e.Cancel = true;
             };
+
+            this.Closed += (s, e) => _closed = true;
         }
 
         /// <summary>

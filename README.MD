@@ -107,7 +107,7 @@ To accommodate the new openMenu, a modified version of [GD MENU Card Manager](ht
 
 ## Current Version
 
-The latest version of **openMenu Virtual Folder Bundle** is [1.7.3-ateam](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/releases/tag/1.7.3-ateam).
+The latest version of **openMenu Virtual Folder Bundle** is [1.7.4-ateam](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/releases/tag/1.7.4-ateam).
 
 ---
 
@@ -122,6 +122,12 @@ The latest version of **openMenu Virtual Folder Bundle** is [1.7.3-ateam](https:
 ---
 
 ## Changelog
+- **Version 1.7.4-ateam (2026-12-28)**
+  - **openMenu**
+    - CodeBreaker cheat database updated to v3.0 (see [Issue 264](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/264)).
+  - **GD MENU Card Manager**
+    - Fixed save being interrupted when Card Manager is minimized in Windows build (see [Issue 262](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/262)).
+    - Fixed SD card missing from drive list in Linux build (see [Issue 263](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/263)).
 - **Version 1.7.3-ateam (2026-12-20)**
   - **openMenu**
     - Fixed bug causing the Spanish, Italian, and German releases of Tomb Raider Chronicles to display Tomb Raider: The Last Revelation's artwork (see [Issue 248](https://github.com/DerekPascarella/openMenu-Virtual-Folder-Bundle/issues/248)).

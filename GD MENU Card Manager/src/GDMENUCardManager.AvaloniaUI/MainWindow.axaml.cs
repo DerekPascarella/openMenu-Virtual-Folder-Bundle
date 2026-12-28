@@ -2747,7 +2747,7 @@ namespace GDMENUCardManager
                 // DriveInfo raises no change notification. Swapping in fresh instances
                 // is what makes the bound volume labels read the card in the reader now.
                 var selectedIndex = DriveList.IndexOf(SelectedDrive);
-                var scanned = DriveInfo.GetDrives();
+                var scanned = Helper.GetDrives();
                 for (int i = 0; i < DriveList.Count; i++)
                 {
                     var match = scanned.FirstOrDefault(x => x.Name == DriveList[i].Name);
@@ -2807,7 +2807,7 @@ namespace GDMENUCardManager
                 //list = DriveInfo.GetDrives().Where(x => x.IsReady && (showAllDrives || x.DriveType == DriveType.Removable || x.DriveType == DriveType.Fixed)).ToArray();//todo need to test
                 list = DriveInfo.GetDrives().Where(x => x.IsReady && (showAllDrives || x.DriveType == DriveType.Removable || x.DriveType == DriveType.Fixed || (x.DriveType == DriveType.Unknown && x.DriveFormat.Equals("lifs", StringComparison.InvariantCultureIgnoreCase)))).ToArray();//todo need to test
             else//linux
-                list = DriveInfo.GetDrives().Where(x => x.IsReady && (showAllDrives || ((x.DriveType == DriveType.Removable || x.DriveType == DriveType.Fixed) && x.DriveFormat.Equals("msdos", StringComparison.InvariantCultureIgnoreCase) && (x.Name.StartsWith("/media/", StringComparison.InvariantCultureIgnoreCase) || x.Name.StartsWith("/run/media/", StringComparison.InvariantCultureIgnoreCase))))).ToArray();
+                list = Helper.GetDrives().Where(x => x.IsReady && (showAllDrives || (Helper.IsLinuxFatMount(x.Name) && (x.Name.StartsWith("/media/", StringComparison.InvariantCultureIgnoreCase) || x.Name.StartsWith("/run/media/", StringComparison.InvariantCultureIgnoreCase))))).ToArray();
 
 
             if (isRefreshing)

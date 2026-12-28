@@ -95,6 +95,9 @@ namespace GDMENUCardManager.Core
 
             try
             {
+                if (Helper.IsLinuxFatMount(drive.Name))
+                    return true;
+
                 if (drive.DriveType == DriveType.Network)
                     return false;
 
